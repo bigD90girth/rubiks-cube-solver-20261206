@@ -667,30 +667,61 @@ function relabelledCube(cube, view) {
 // view whose lower bound cannot beat the best so far is skipped outright.
 
 const NODES_PER_VIEW = 8000000;
+// Inverse-cube leg (attempt B1): solving the inverse cube with the same
+// six-view search and inverting the answer gives a second, independent draw
+// from the solution-length distribution; keep the shorter of the two. The
+// inverse leg runs at a quarter of the forward budget and only looks for
+// something strictly shorter than the forward answer, so it costs little wall.
+const INVERSE_BUDGET = 0.25;
 
-function solveCube(cube) {
-  initTables();
+function inverseCube(c) {
+  // Inverse of a cube in cubie coordinates: slot cp[i] holds cubie i with
+  // twist (-co[i]) mod 3; slot ep[i] holds edge i with the same flip bit.
+  const inv = new Cube();
+  for (let i = 0; i < 8; i++) { inv.cp[c.cp[i]] = i; inv.co[c.cp[i]] = (3 - c.co[i]) % 3; }
+  for (let i = 0; i < 12; i++) { inv.ep[c.ep[i]] = i; inv.eo[c.ep[i]] = c.eo[i]; }
+  return inv;
+}
+const invMove = (m) => { const f = (m / 3) | 0, p = m % 3; return f * 3 + (p === 1 ? 1 : 2 - p); };
+const invSeq = (moves) => moves.map(invMove).reverse();
+
+// Six-view two-phase solve with a scaled node budget; returns the shortest
+// solution shorter than maxTotal, or null. Views are tried in order of their
+// phase-1 lower bound (cheapest first); a view whose lower bound cannot beat
+// the best so far is skipped outright.
+function solveCubeBudget(cube, factor, maxTotal) {
   let best = null;
-  let bestLen = 23; // first target: beat the house baseline's 22
-  // Six views, cheapest phase-1 bound first.
+  let bestLen = maxTotal;
   const scored = VIEWS.map((view, i) => {
     const c = i === 0 ? cube : relabelledCube(cube, view);
     return { view, cube: c, h: h1(twistOf(c.co), flipOf(c.eo), sliceOf(c.ep)) };
   });
   scored.sort((a, b) => a.h - b.h);
   for (const { view, cube: c, h } of scored) {
-    if (h >= bestLen) continue; // cannot beat the best even in phase 1 alone
-    const sol = trial(c, NODES_PER_VIEW, bestLen);
+    if (h >= bestLen) continue;
+    const sol = trial(c, Math.floor(NODES_PER_VIEW * factor), bestLen);
     if (sol) {
       const back = sol.map((m) => view.face[(m / 3) | 0] * 3 + (m % 3));
       if (back.length < bestLen) { best = back; bestLen = back.length; }
     }
   }
+  return best;
+}
+
+function solveCube(cube) {
+  initTables();
+  let best = solveCubeBudget(cube, 1, 23); // first target: beat the house baseline's 22
   if (!best) {
     // Fallback: one long trial of the identity view; a cube must be answered.
     const sol = trial(cube, NODES_PER_VIEW * 4, 31);
     if (!sol) throw new Error('no solution found within the node budget');
     best = sol;
+  }
+  // Inverse leg: only worth it when it can beat the forward answer.
+  const inv = solveCubeBudget(inverseCube(cube), INVERSE_BUDGET, best.length);
+  if (inv) {
+    const back = invSeq(inv);
+    if (back.length < best.length) best = back;
   }
   return best;
 }
