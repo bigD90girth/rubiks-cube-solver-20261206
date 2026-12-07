@@ -708,6 +708,15 @@ function solveCubeBudget(cube, factor, maxTotal) {
   return best;
 }
 
+// Inverse leg, factored out: solve the inverse cube at a quarter budget and
+// return the inverted answer when it beats the forward one, else null.
+function solveInverseLeg(cube, forwardBest) {
+  const inv = solveCubeBudget(inverseCube(cube), INVERSE_BUDGET, forwardBest.length);
+  if (!inv) return null;
+  const back = invSeq(inv);
+  return back.length < forwardBest.length ? back : null;
+}
+
 function solveCube(cube) {
   initTables();
   let best = solveCubeBudget(cube, 1, 23); // first target: beat the house baseline's 22
@@ -717,12 +726,8 @@ function solveCube(cube) {
     if (!sol) throw new Error('no solution found within the node budget');
     best = sol;
   }
-  // Inverse leg: only worth it when it can beat the forward answer.
-  const inv = solveCubeBudget(inverseCube(cube), INVERSE_BUDGET, best.length);
-  if (inv) {
-    const back = invSeq(inv);
-    if (back.length < best.length) best = back;
-  }
+  const invBest = solveInverseLeg(cube, best);
+  if (invBest) best = invBest;
   return best;
 }
 
